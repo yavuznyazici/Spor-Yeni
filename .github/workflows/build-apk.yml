@@ -1,0 +1,61 @@
+name: Spor Hayat APK
+
+'on':
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      - name: Android SDK lisanslari ve paketler
+        shell: bash
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Eksik Android dosyalarini tamamla
+        shell: bash
+        run: |
+          flutter create --platforms=android --org com.sporhayat --project-name spor_hayat .
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            (cd android && gradle wrapper --gradle-version 8.3)
+          fi
+          chmod +x android/gradlew
+
+      - name: Anahtar yoksa uret
+        shell: bash
+        run: |
+          if [ ! -f android/app/sporhayat-release.jks ]; then
+            keytool -genkeypair -keystore android/app/sporhayat-release.jks -alias sporhayat \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass sporhayat123 -keypass sporhayat123 \
+              -dname "CN=Spor Hayat, O=Spor Hayat, C=TR"
+          fi
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spor-hayat-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
